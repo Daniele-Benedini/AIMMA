@@ -187,3 +187,4 @@ if st.button("PRONOSTICA", type="primary"):
 with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
 
+st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0). File originale; statistiche ed Elo calcolati da AIMMA.")
