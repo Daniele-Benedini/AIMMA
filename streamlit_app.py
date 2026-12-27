@@ -1,5 +1,6 @@
-﻿"""AIMMA: sito con modello basato su statistiche ed Elo."""
+"""AIMMA: sito con modello basato su statistiche ed Elo."""
 import warnings
+from zoneinfo import ZoneInfo
 from datetime import datetime
 from pathlib import Path
 
@@ -142,6 +143,30 @@ def carica(percorso):
     return profili, allena(X, y), scala, voto, "\n".join(righe), finale_m
 
 
+LIMITE = 3  # incontri diversi al giorno per utente
+
+
+@st.cache_resource
+def registro():
+    return {}
+
+
+def consentito(incontro):
+    oggi = datetime.now(ZoneInfo("Europe/Rome")).date()
+    ip = getattr(st.context, "ip_address", None)
+    # senza indirizzo IP il conteggio vale solo per la visita in corso
+    memoria = registro() if ip else st.session_state
+    chiave = ip or "uso"
+    giorno, visti = memoria.get(chiave, (oggi, frozenset()))
+    if giorno != oggi:
+        visti = frozenset()
+    if incontro not in visti and len(visti) >= LIMITE:
+        return False, 0
+    visti = visti | {incontro}
+    memoria[chiave] = (oggi, visti)
+    return True, LIMITE - len(visti)
+
+
 st.set_page_config(page_title="AIMMA", page_icon="🥊")
 st.title("🥊 AIMMA")
 st.caption("Progetto per divertimento: non è un consiglio per scommettere.")
@@ -167,7 +192,10 @@ giri = st.radio("Round previsti", [3, 5], horizontal=True)
 if st.button("PRONOSTICA", type="primary"):
     if not na or not nb or na == nb:
         st.warning("Scegli due lottatori diversi.")
+    elif not (esito := consentito((frozenset((na, nb)), giri)))[0]:
+        st.error(f"Hai usato i tuoi {LIMITE} pronostici di oggi. Torna domani! 🥊")
     else:
+        st.caption(f"Pronostici rimasti oggi: {esito[1]}")
         pa, pb = profili[na], profili[nb]
         p = modello.predict_proba([vettore(pa, pb) / scala])[0, 1]
         if pa["_peso"] != pb["_peso"]:
@@ -187,4 +215,4 @@ if st.button("PRONOSTICA", type="primary"):
 with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
 
-st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0). File originale; statistiche ed Elo calcolati da AIMMA.")
+st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). File originale; statistiche ed Elo calcolati da AIMMA.")
