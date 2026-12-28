@@ -18,9 +18,10 @@ METODI = ["KO/TKO", "Sottomissione", "Decisione"]
 
 def dati_finale(v, p, giri):
     """Caratteristiche per stimare come vince v contro p."""
-    tv, tp = max(v["Vittorie"], 1), max(p["Sconfitte"], 1)
-    return [v["Vittorie per KO"] / tv, v["Vittorie per sottomissione"] / tv,
-            p["Sconfitte per KO"] / tp, p["Sconfitte per sottomissione"] / tp,
+    v, p = frena(v), frena(p)
+    tv, tp = v["Vittorie"] + K, p["Sconfitte"] + K
+    return [(v["Vittorie per KO"] + K * 0.33) / tv, (v["Vittorie per sottomissione"] + K * 0.2) / tv,
+            (p["Sconfitte per KO"] + K * 0.33) / tp, (p["Sconfitte per sottomissione"] + K * 0.2) / tp,
             v["Colpi a segno (media)"], v["Takedown (media)"], v["Sottomissioni tentate"],
             v["Età"], p["Età"], (v["_lbs"] + p["_lbs"]) / 2, giri]
 
@@ -41,13 +42,28 @@ NOMI = list(STAT) + ["Sconfitte per KO", "Sconfitte per sottomissione", "Elo",
                      "Anni di inattività"]
 
 
+K = 4  # "incontri fittizi" nella media: frenano chi ha poca esperienza
+MEDIE = {}
+DA_FRENARE = ["Colpi a segno (media)", "Precisione colpi", "Sottomissioni tentate",
+              "Takedown (media)", "Precisione takedown"]
+
+
+def frena(d):
+    n = d["Vittorie"] + d["Sconfitte"]
+    n = 0 if pd.isna(n) else n
+    return {**d, **{k: (n * d[k] + K * MEDIE[k]) / (n + K) for k in DA_FRENARE}}
+
+
 def vettore(a, b):
+    a, b = frena(a), frena(b)
     return np.nan_to_num(np.array([a[n] - b[n] for n in NOMI], dtype=float))
 
 
 def carica(percorso):
     df = pd.read_csv(percorso, low_memory=False)
     df["date"] = pd.to_datetime(df["date"])
+    for k in DA_FRENARE:
+        MEDIE[k] = pd.concat([df[f"R_{STAT[k]}"], df[f"B_{STAT[k]}"]]).mean()
     stato, profili, X, y, quote = {}, {}, [], [], []
     finali, metodi, giri_fine = [], [], []
     for r in df.sort_values("date", kind="stable").to_dict("records"):
@@ -140,7 +156,7 @@ def carica(percorso):
     for d in profili.values():
         d["Età"] += (oggi - d["_data"]).days / 365.25
         d["Anni di inattività"] = min((fine - d["_data"]).days / 365.25, 3)
-    return profili, allena(X, y), scala, voto, "\n".join(righe), finale_m
+    return profili, allena(X, y), scala, voto, "\n".join(righe), finale_m, dict(MEDIE)
 
 
 LIMITE = 3  # incontri diversi al giorno per utente
@@ -151,7 +167,7 @@ def registro():
     return {}
 
 
-def consentito(incontro):
+def uso_di_oggi():
     oggi = datetime.now(ZoneInfo("Europe/Rome")).date()
     ip = getattr(st.context, "ip_address", None)
     # senza indirizzo IP il conteggio vale solo per la visita in corso
@@ -160,15 +176,20 @@ def consentito(incontro):
     giorno, visti = memoria.get(chiave, (oggi, frozenset()))
     if giorno != oggi:
         visti = frozenset()
+    return memoria, chiave, oggi, visti
+
+
+def consentito(incontro):
+    memoria, chiave, oggi, visti = uso_di_oggi()
     if incontro not in visti and len(visti) >= LIMITE:
-        return False, 0
+        return False
     visti = visti | {incontro}
     memoria[chiave] = (oggi, visti)
-    return True, LIMITE - len(visti)
+    return True
 
 
-st.set_page_config(page_title="AIMMA", page_icon="🥊")
-st.title("🥊 AIMMA")
+st.set_page_config(page_title="AIMMA", page_icon="🥋")
+st.title("🥋 AIMMA")
 st.caption("Progetto per divertimento: non è un consiglio per scommettere.")
 
 file = Path(__file__).with_name("ufc-master.csv")
@@ -183,23 +204,29 @@ def prepara(f):
     return carica(f)
 
 
-profili, modello, scala, voto, affidabile, (come, quando) = prepara(file)
+profili, modello, scala, voto, affidabile, (come, quando), medie = prepara(file)
+MEDIE.update(medie)
 elenco = sorted(profili)
 na = st.selectbox("Lottatore 1", elenco, index=None, placeholder="Scrivi il nome")
 nb = st.selectbox("Lottatore 2", elenco, index=None, placeholder="Scrivi il nome")
 giri = st.radio("Round previsti", [3, 5], horizontal=True)
 
-if st.button("PRONOSTICA", type="primary"):
+premuto = st.button("PRONOSTICA", type="primary")
+contatore = st.empty()
+if premuto:
     if not na or not nb or na == nb:
         st.warning("Scegli due lottatori diversi.")
-    elif not (esito := consentito((frozenset((na, nb)), giri)))[0]:
-        st.error(f"Hai usato i tuoi {LIMITE} pronostici di oggi. Torna domani! 🥊")
+    elif not consentito((frozenset((na, nb)), giri)):
+        st.error(f"Hai usato i tuoi {LIMITE} pronostici di oggi. Torna domani! 🥋")
     else:
-        st.caption(f"Pronostici rimasti oggi: {esito[1]}")
         pa, pb = profili[na], profili[nb]
         p = modello.predict_proba([vettore(pa, pb) / scala])[0, 1]
         if pa["_peso"] != pb["_peso"]:
             st.warning(f"Categorie diverse: {pa['_peso']} / {pb['_peso']}")
+        for nome, d in ((na, pa), (nb, pb)):
+            n = d["Vittorie"] + d["Sconfitte"]
+            if n < 5:
+                st.warning(f"{nome} ha solo {n:.0f} incontri nei dati: stima poco affidabile.")
         for nome, prob, v, sconfitto in ((na, p, pa, pb), (nb, 1 - p, pb, pa)):
             x = [dati_finale(v, sconfitto, giri)]
             pm = dict(zip(come.classes_, come.predict_proba(x)[0]))
@@ -211,6 +238,8 @@ if st.button("PRONOSTICA", type="primary"):
         st.table(pd.DataFrame(
             {n: ["-" if pd.isna(x[k]) else f"{x[k]:.1f}" for k in NOMI]
              for n, x in ((na, pa), (nb, pb))}, index=NOMI))
+
+contatore.caption(f"Pronostici rimasti oggi: {LIMITE - len(uso_di_oggi()[3])}/{LIMITE}")
 
 with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
