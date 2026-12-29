@@ -2,11 +2,13 @@
 import warnings
 from zoneinfo import ZoneInfo
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import streamlit as st
+from gtts import gTTS
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
@@ -188,6 +190,32 @@ def consentito(incontro):
     return True
 
 
+def cronaca(na, nb, p, finali):
+    """Commento in stile quotista sul pronostico."""
+    fav, sfid, pf = (na, nb, p) if p >= 0.5 else (nb, na, 1 - p)
+    if pf < 0.55:
+        apertura = f"Signore e signori, qui è quasi testa o croce tra {na} e {nb}!"
+    elif pf < 0.7:
+        apertura = f"Signore e signori, {fav} parte davanti, ma {sfid} è pienamente in partita."
+    else:
+        apertura = f"Signore e signori, i numeri di AIMMA puntano forte su {fav}."
+    metodo, giro = finali[fav]
+    come_vince = {0: f"per KO o TKO, con il round {giro} come più probabile se chiude prima",
+                  1: f"per sottomissione, con il round {giro} come più probabile se chiude prima",
+                  2: "ai punti, con la decisione dei giudici"}[metodo]
+    quota = lambda x: f"{1 / max(x, 0.01):.2f}".replace(".", ",")
+    return (f"{apertura} Lo scenario principale per {fav}: vittoria {come_vince}. "
+            f"Quote teoriche di AIMMA: {fav} a {quota(pf)}, {sfid} a {quota(1 - pf)}. "
+            "È solo un gioco, non un invito a scommettere.")
+
+
+@st.cache_data(show_spinner="Preparo l'audio...", max_entries=200)
+def voce(testo):
+    audio = BytesIO()
+    gTTS(testo, lang="it").write_to_fp(audio)
+    return audio.getvalue()
+
+
 st.set_page_config(page_title="AIMMA", page_icon="🥋")
 st.title("🥋 AIMMA")
 st.caption("Progetto per divertimento: non è un consiglio per scommettere.")
@@ -227,14 +255,23 @@ if premuto:
             n = d["Vittorie"] + d["Sconfitte"]
             if n < 5:
                 st.warning(f"{nome} ha solo {n:.0f} incontri nei dati: stima poco affidabile.")
+        finali = {}
         for nome, prob, v, sconfitto in ((na, p, pa, pb), (nb, 1 - p, pb, pa)):
             x = [dati_finale(v, sconfitto, giri)]
             pm = dict(zip(come.classes_, come.predict_proba(x)[0]))
             pr = {r: q for r, q in zip(quando.classes_, quando.predict_proba(x)[0]) if r <= giri}
             migliore = max(pr, key=pr.get)
+            finali[nome] = (max(pm, key=pm.get), migliore)
             st.subheader(f"{nome}: {prob:.0%}")
             st.write(" | ".join(f"{METODI[i]} {prob * pm.get(i, 0):.0%}" for i in range(3)))
             st.caption(f"Se chiude prima: round {migliore} ({pr[migliore] / sum(pr.values()):.0%})")
+        st.subheader("🎙️ La parola al quotista")
+        testo = cronaca(na, nb, p, finali)
+        st.write(testo)
+        try:
+            st.audio(voce(testo), format="audio/mp3")
+        except Exception:
+            st.caption("Audio non disponibile in questo momento.")
         st.table(pd.DataFrame(
             {n: ["-" if pd.isna(x[k]) else f"{x[k]:.1f}" for k in NOMI]
              for n, x in ((na, pa), (nb, pb))}, index=NOMI))
