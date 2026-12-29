@@ -44,16 +44,17 @@ NOMI = list(STAT) + ["Sconfitte per KO", "Sconfitte per sottomissione", "Elo",
                      "Anni di inattività"]
 
 
-K = 4  # "incontri fittizi" nella media: frenano chi ha poca esperienza
+K = 9  # "round fittizi" nella media: frenano chi ha poca esperienza
 MEDIE = {}
 DA_FRENARE = ["Colpi a segno (media)", "Precisione colpi", "Sottomissioni tentate",
               "Takedown (media)", "Precisione takedown"]
 
 
 def frena(d):
-    n = d["Vittorie"] + d["Sconfitte"]
+    n = d["Round disputati"]
     n = 0 if pd.isna(n) else n
-    return {**d, **{k: (n * d[k] + K * MEDIE[k]) / (n + K) for k in DA_FRENARE}}
+    nuovi = {k: (n * min(d[k], MEDIE["max " + k]) + K * MEDIE[k]) / (n + K) for k in DA_FRENARE}
+    return {**d, **nuovi}
 
 
 def vettore(a, b):
@@ -65,7 +66,8 @@ def carica(percorso):
     df = pd.read_csv(percorso, low_memory=False)
     df["date"] = pd.to_datetime(df["date"])
     for k in DA_FRENARE:
-        MEDIE[k] = pd.concat([df[f"R_{STAT[k]}"], df[f"B_{STAT[k]}"]]).mean()
+        valori = pd.concat([df[f"R_{STAT[k]}"], df[f"B_{STAT[k]}"]])
+        MEDIE[k], MEDIE["max " + k] = valori.mean(), valori.quantile(0.98)  # taglia gli estremi
     stato, profili, X, y, quote = {}, {}, [], [], []
     finali, metodi, giri_fine = [], [], []
     for r in df.sort_values("date", kind="stable").to_dict("records"):
