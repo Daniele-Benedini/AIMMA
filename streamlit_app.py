@@ -76,7 +76,8 @@ def carica(percorso):
             continue
         nomi = [r["R_fighter"].strip(), r["B_fighter"].strip()]
         s = [stato.setdefault(n, {"Elo": 1500.0, "Sconfitte per KO": 0,
-                                  "Sconfitte per sottomissione": 0}) for n in nomi]
+                                  "Sconfitte per sottomissione": 0, "_lunghi": 0,
+                                  "_lunghi_vinti": 0}) for n in nomi]
         p = []
         for lato, extra in zip("RB", s):
             d = {k: r.get(f"{lato}_{c}", np.nan) for k, c in STAT.items()}
@@ -108,6 +109,11 @@ def carica(percorso):
             perdente["Sconfitte per KO"] += 1
         if "SUB" in finale:
             perdente["Sconfitte per sottomissione"] += 1
+
+        if r.get("finish_round", 0) >= 3:  # incontro arrivato almeno al 3° round
+            for i in range(2):
+                s[i]["_lunghi"] += 1
+                s[i]["_lunghi_vinti"] += int(esito == (1 if i == 0 else 0))
 
         for i, nome in enumerate(nomi):  # profilo aggiornato dopo l'incontro
             vinto = esito == (1 if i == 0 else 0)
@@ -218,6 +224,24 @@ def voce(testo):
     return audio.getvalue()
 
 
+def grezzi(d):
+    """Valori di partenza degli indici, frenati per chi ha poca esperienza."""
+    f = frena(d)
+    n = d["Vittorie"] + d["Sconfitte"]
+    return {"Potenza": (d["Vittorie per KO"] + 4 * 0.2) / (n + 4),
+            "Ritmo": f["Colpi a segno (media)"],
+            "Cardio": (d["_lunghi_vinti"] + 4 * 0.5) / (d["_lunghi"] + 4),
+            "Fight IQ": (f["Precisione colpi"], f["Precisione takedown"], n)}
+
+
+def indici(profili, nomi):
+    """Posizione (0-100) rispetto a tutti i lottatori dei dati."""
+    tutti = pd.DataFrame([grezzi(d) for d in profili.values()], index=list(profili))
+    iq = pd.DataFrame(tutti.pop("Fight IQ").tolist(), index=tutti.index)
+    tutti["Fight IQ"] = iq.rank(pct=True).mean(axis=1)
+    return (tutti.rank(pct=True) * 100).round().astype(int).loc[nomi].T
+
+
 st.set_page_config(page_title="AIMMA", page_icon="🥋")
 st.title("🥋 AIMMA")
 st.caption("Progetto per divertimento: non è un consiglio per scommettere.")
@@ -274,6 +298,10 @@ if premuto:
             st.audio(voce(testo), format="audio/mp3")
         except Exception:
             st.caption("Audio non disponibile in questo momento.")
+        st.subheader("📊 Indici AIMMA (0-100)")
+        st.table(indici(profili, [na, nb]))
+        st.caption("Stime ricavate dai risultati e dalle statistiche, non misure fisiche. "
+                   "Non cambiano la percentuale di vittoria.")
         st.table(pd.DataFrame(
             {n: ["-" if pd.isna(x[k]) else f"{x[k]:.1f}" for k in NOMI]
              for n, x in ((na, pa), (nb, pb))}, index=NOMI))
@@ -284,3 +312,4 @@ with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
 
 st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). File originale; statistiche ed Elo calcolati da AIMMA.")
+st.caption("AIMMA versione 7")
