@@ -42,6 +42,8 @@ STAT = {"Età": "age", "Altezza cm": "Height_cms", "Allungo cm": "Reach_cms",
         "Vittorie per sottomissione": "win_by_Submission"}
 NOMI = list(STAT) + ["Sconfitte per KO", "Sconfitte per sottomissione", "Elo",
                      "Anni di inattività"]
+CONTATORI = ("Vittorie", "Sconfitte", "Serie vittorie", "Serie sconfitte",
+             "Vittorie per KO", "Vittorie per sottomissione")
 
 
 K = 9  # "round fittizi" nella media: frenano chi ha poca esperienza
@@ -84,6 +86,9 @@ def carica(percorso):
             for k in ("Altezza cm", "Allungo cm", "Età"):
                 if d[k] == 0:
                     d[k] = np.nan
+            for k in CONTATORI:
+                if pd.isna(d[k]):
+                    d[k] = 0
             ultima = extra.get("_ultima")
             pausa = np.nan if ultima is None else min((r["date"] - ultima).days / 365.25, 3)
             p.append({**d, **extra, "Anni di inattività": pausa,
@@ -239,7 +244,8 @@ def indici(profili, nomi):
     tutti = pd.DataFrame([grezzi(d) for d in profili.values()], index=list(profili))
     iq = pd.DataFrame(tutti.pop("Fight IQ").tolist(), index=tutti.index)
     tutti["Fight IQ"] = iq.rank(pct=True).mean(axis=1)
-    return (tutti.rank(pct=True) * 100).round().astype(int).loc[nomi].T
+    ranghi = (tutti.rank(pct=True, numeric_only=True) * 100).round()
+    return ranghi.reindex(nomi).astype("Int64").T
 
 
 st.set_page_config(page_title="AIMMA", page_icon="🥋")
@@ -286,11 +292,12 @@ if premuto:
             x = [dati_finale(v, sconfitto, giri)]
             pm = dict(zip(come.classes_, come.predict_proba(x)[0]))
             pr = {r: q for r, q in zip(quando.classes_, quando.predict_proba(x)[0]) if r <= giri}
-            migliore = max(pr, key=pr.get)
+            migliore = max(pr, key=pr.get) if pr else 1
             finali[nome] = (max(pm, key=pm.get), migliore)
             st.subheader(f"{nome}: {prob:.0%}")
             st.write(" | ".join(f"{METODI[i]} {prob * pm.get(i, 0):.0%}" for i in range(3)))
-            st.caption(f"Se chiude prima: round {migliore} ({pr[migliore] / sum(pr.values()):.0%})")
+            if pr and sum(pr.values()) > 0:
+                st.caption(f"Se chiude prima: round {migliore} ({pr[migliore] / sum(pr.values()):.0%})")
         st.subheader("🎙️ La parola al quotista")
         testo = cronaca(na, nb, p, finali)
         st.write(testo)
