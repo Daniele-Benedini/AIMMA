@@ -1,4 +1,5 @@
 """AIMMA: sito con modello basato su statistiche ed Elo."""
+import random
 import warnings
 from zoneinfo import ZoneInfo
 from datetime import datetime
@@ -338,4 +339,4 @@ with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
 
 st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). File originale; statistiche ed Elo calcolati da AIMMA.")
-st.caption("AIMMA versione 9")
+st.caption("AIMMA versione 10")
