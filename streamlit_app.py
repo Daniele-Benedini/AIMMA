@@ -165,6 +165,10 @@ def carica(percorso):
     base = (m[t:] == np.bincount(m[:t]).argmax()).mean()
     righe.append(f"\nMetodo azzeccato: {indovinati:.0%}\n(dicendo sempre il più comune: {base:.0%})")
     prima = (m < 2) & ~np.isnan(g)
+    Fp, gp = F[prima], g[prima].astype(int)
+    u = int(len(gp) * 0.8)
+    ok = (classificatore().fit(Fp[:u], gp[:u]).predict(Fp[u:]) == gp[u:]).mean()
+    righe.append(f"\nRound azzeccato: {ok:.0%}\n(dicendo sempre 1: {(gp[u:] == 1).mean():.0%})")
     finale_m = (classificatore().fit(F, m), classificatore().fit(F[prima], g[prima].astype(int)))
 
     oggi, fine = datetime.now(), df["date"].max()
@@ -204,22 +208,30 @@ def consentito(incontro):
 
 
 def cronaca(na, nb, p, finali):
-    """Commento in stile quotista sul pronostico."""
+    """Commento ironico nello stile di Daniele."""
     fav, sfid, pf = (na, nb, p) if p >= 0.5 else (nb, na, 1 - p)
-    if pf < 0.55:
-        apertura = f"Signore e signori, qui è quasi testa o croce tra {na} e {nb}!"
-    elif pf < 0.7:
-        apertura = f"Signore e signori, {fav} parte davanti, ma {sfid} è pienamente in partita."
-    else:
-        apertura = f"Signore e signori, i numeri di AIMMA puntano forte su {fav}."
     metodo, giro = finali[fav]
-    come_vince = {0: f"per KO o TKO, con il round {giro} come più probabile se chiude prima",
-                  1: f"per sottomissione, con il round {giro} come più probabile se chiude prima",
-                  2: "ai punti, con la decisione dei giudici"}[metodo]
-    quota = lambda x: f"{1 / max(x, 0.01):.2f}".replace(".", ",")
-    return (f"{apertura} Lo scenario principale per {fav}: vittoria {come_vince}. "
-            f"Quote teoriche di AIMMA: {fav} a {quota(pf)}, {sfid} a {quota(1 - pf)}. "
-            "È solo un gioco, non un invito a scommettere.")
+    caso = random.Random(f"{na}{nb}{giro}")  # stesso incontro, stesse battute
+    if pf < 0.55:
+        apertura = [f"Ciao a tutti! {na} contro {nb}: qui pure la matematica si gratta la testa.",
+                    f"Ragazzi, {na} contro {nb} è quasi testa o croce. Fenomeni da bar, scatenatevi."]
+    elif pf < 0.7:
+        apertura = [f"Ciao a tutti! Per me è avanti {fav}, ma {sfid} non è mica venuto a fare la spesa.",
+                    f"Ragazzi, dico {fav}. Però occhio a {sfid}, che sti numeri non li ha letti."]
+    else:
+        apertura = [f"Ciao a tutti! Qui la matematica non ha dubbi: {fav}. Poi se sbaglia, io non c'ero.",
+                    f"Ragazzi, {fav} parte strafavorito. {sfid}, niente di personale, eh."]
+    scena = {
+        0: [f"Finisce per KO o TKO: {sfid} va a fare un pisolino, probabilmente {giro}.",
+            f"Io vedo le mani pesanti di {fav}: KO o TKO {giro}, e si va tutti a casa."],
+        1: [f"Finisce per sottomissione: {fav} abbraccia {sfid} un po' troppo forte, occhio {giro}.",
+            f"Sottomissione {giro}: {sfid} batte la mano più veloce che al citofono."],
+        2: ["Si va ai punti: mettetevi comodi, che decidono i giudici. E lì auguri.",
+            f"Decisione dei giudici per {fav}. Preparate le polemiche da bar."],
+    }[metodo]
+    chiusura = ["Niente quote e niente scommesse: se siete qui per quello, cambiate giro. Ciao da AIMMA e Daniele!",
+                "Sembra facile battere AIMMA, ma vi assicuro che non lo è. Ciao da AIMMA e Daniele!"]
+    return " ".join(caso.choice(x) for x in (apertura, scena, chiusura))
 
 
 @st.cache_data(show_spinner="Preparo l'audio...", max_entries=200)
@@ -293,12 +305,19 @@ if premuto:
             pm = dict(zip(come.classes_, come.predict_proba(x)[0]))
             pr = {r: q for r, q in zip(quando.classes_, quando.predict_proba(x)[0]) if r <= giri}
             migliore = max(pr, key=pr.get) if pr else 1
-            finali[nome] = (max(pm, key=pm.get), migliore)
+            tot = sum(pr.values()) or 1
+            primi = sorted(sorted(pr, key=pr.get, reverse=True)[:2])
+            if len(primi) < 2 or pr[migliore] / tot >= 0.6:
+                frase = f"al round {migliore}"
+            else:
+                frase = f"tra il round {primi[0]} e il {primi[1]}"
+            finali[nome] = (max(pm, key=pm.get), frase)
             st.subheader(f"{nome}: {prob:.0%}")
             st.write(" | ".join(f"{METODI[i]} {prob * pm.get(i, 0):.0%}" for i in range(3)))
             if pr and sum(pr.values()) > 0:
-                st.caption(f"Se chiude prima: round {migliore} ({pr[migliore] / sum(pr.values()):.0%})")
-        st.subheader("🎙️ La parola al quotista")
+                st.caption("Se chiude prima del limite: " +
+                           " | ".join(f"R{r} {q / tot:.0%}" for r, q in sorted(pr.items())))
+        st.subheader("🎙️ La parola ad AIMMA")
         testo = cronaca(na, nb, p, finali)
         st.write(testo)
         try:
@@ -319,4 +338,4 @@ with st.expander("Quanto è affidabile?"):
     st.text(voto + "\n\n" + affidabile)
 
 st.caption("Dati: [Ultimate UFC Dataset](https://www.kaggle.com/datasets/mdabbert/ultimate-ufc-dataset) di mdabbert, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). File originale; statistiche ed Elo calcolati da AIMMA.")
-st.caption("AIMMA versione 7")
+st.caption("AIMMA versione 9")
